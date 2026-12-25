@@ -921,11 +921,11 @@ function paintPolka(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, nu
 
   paintBrandHeader(ctx, 800, 106, '#cf637f', 40)
 
-  const fx = 404
-  const fy = 174
-  const fw = 792
-  const fh = 724
-  const fr = 32
+  const fx = 326
+  const fy = 160
+  const fw = 948
+  const fh = 790
+  const fr = 34
   const pad = 26
 
   ctx.save()
@@ -961,21 +961,21 @@ function paintPolka(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, nu
   ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
   ctx.shadowBlur = 10
   ctx.shadowOffsetY = 2
-  drawSpaced(ctx, WITH_LINE, 800, iy + 64, 1.8)
+  drawSpaced(ctx, WITH_LINE, 800, iy + 70, 1.8)
   ctx.restore()
 
-  const size = numberSize(ctx, num, 282, 650)
-  drawBigNumber(ctx, num, 800, 652, {
+  const size = numberSize(ctx, num, 320, 790)
+  drawBigNumber(ctx, num, 800, 684, {
     size,
-    maxWidth: 650,
+    maxWidth: 790,
     fill: '#ffffff',
     shadow: 'rgba(88, 28, 46, 0.45)',
     shadowBlur: 28,
     shadowY: 8,
   })
 
-  drawTape(ctx, fx + 64, fy + 4, -0.34, 158, 40, 'rgba(250, 206, 170, 0.86)')
-  drawTape(ctx, fx + fw - 64, fy + 4, 0.34, 158, 40, 'rgba(176, 210, 238, 0.86)')
+  drawTape(ctx, fx + 70, fy + 4, -0.34, 172, 42, 'rgba(250, 206, 170, 0.86)')
+  drawTape(ctx, fx + fw - 70, fy + 4, 0.34, 172, 42, 'rgba(176, 210, 238, 0.86)')
 
   drawCaption(ctx, {
     text: o.text,
@@ -1039,11 +1039,11 @@ function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, n
   ctx.fillText(`DAY ${num}`, 1518, 89)
   ctx.restore()
 
-  const px = 390
-  const py = 196
-  const pw = 820
-  const ph = 660
-  const pr = 30
+  const px = 280
+  const py = 160
+  const pw = 1040
+  const ph = 790
+  const pr = 32
 
   paintImageBox(ctx, img, px, py, pw, ph, pr, {
     focusY: 0.4,
@@ -1104,23 +1104,23 @@ function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, n
   ctx.fillStyle = 'rgba(255,255,255,0.92)'
   ctx.shadowColor = 'rgba(0,0,0,0.4)'
   ctx.shadowBlur = 10
-  drawSpaced(ctx, WITH_LINE, 800, py + 66, 1.8)
+  drawSpaced(ctx, WITH_LINE, 800, py + 70, 1.8)
   ctx.restore()
 
-  const size = numberSize(ctx, num, 282, 700)
+  const size = numberSize(ctx, num, 320, 820)
   ctx.save()
   ctx.font = fontSpec(800, size, SANS_STACK)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = 'rgba(122, 224, 255, 0.36)'
-  ctx.fillText(num, 793, 635)
+  ctx.fillText(num, 792, 686)
   ctx.fillStyle = 'rgba(255, 126, 164, 0.42)'
-  ctx.fillText(num, 807, 635)
+  ctx.fillText(num, 808, 686)
   ctx.restore()
 
-  drawBigNumber(ctx, num, 800, 635, {
+  drawBigNumber(ctx, num, 800, 686, {
     size,
-    maxWidth: 700,
+    maxWidth: 820,
     fill: '#ffffff',
     shadow: 'rgba(0, 0, 0, 0.45)',
     shadowBlur: 28,

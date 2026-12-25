@@ -4,11 +4,10 @@
  * 整张图只有一份绘制逻辑 —— 预览、模板缩略图、导出 PNG 全走 paintPoster，
  * 遵循「预览看到什么，存下来就是什么」，不维护第二套样式。
  *
- * 设计稿坐标系固定 1600×640（2.5:1 的横幅，和参考图里那种左右翅膀夹着
- * 中间照片的卡片同形）。调用方只决定画布多大：缩略图按比例缩小重画，
- * 文字与线条都是矢量绘制，不会糊。
+ * 设计稿分两种尺寸：天使沿用 1600×640（2.5:1 横幅），透明相机与波点
+ * 统一为横版 4:3（1600×1200）。调用方只决定画布多大：缩略图按各模板比例
+ * 缩小重画，文字与线条都是矢量绘制，不会糊。各模板的导出尺寸见 POSTER_SIZES。
  */
-import { START_AT } from './timer'
 import wingCreamLeft from '../assets/poster/wing-cream-left.webp'
 import wingCreamRight from '../assets/poster/wing-cream-right.webp'
 import wingSnowLeft from '../assets/poster/wing-snow-left.webp'
@@ -18,14 +17,30 @@ import wingSoftRight from '../assets/poster/wing-soft-right.webp'
 import wingStitchLeft from '../assets/poster/wing-stitch-left.webp'
 import wingStitchRight from '../assets/poster/wing-stitch-right.webp'
 
-export const POSTER_W = 1600
-export const POSTER_H = 640
+/** 天使的设计稿尺寸（1600×640） */
+const POSTER_W = 1600
+const POSTER_H = 640
+/** 透明相机 / 波点共用的 4:3 设计稿尺寸 */
+const CARD_W = 1600
+const CARD_H = 1200
 /** 「写一点什么吗」的字数上限 */
 export const POSTER_MAX_TEXT = 28
 
-export type PosterTemplate = 'camera' | 'pure' | 'classic' | 'angel' | 'polka'
+export type PosterTemplate = 'camera' | 'angel' | 'polka'
 export type WingStyle = 'stitch' | 'snow' | 'soft' | 'cream'
 export type PosterFont = 'serif' | 'kai' | 'round' | 'hand' | 'sans'
+
+export interface PosterSize {
+  w: number
+  h: number
+}
+
+/** 每个模板自己的画布尺寸：预览、缩略图、导出都以此为准 */
+export const POSTER_SIZES: Record<PosterTemplate, PosterSize> = {
+  camera: { w: CARD_W, h: CARD_H },
+  angel: { w: POSTER_W, h: POSTER_H },
+  polka: { w: CARD_W, h: CARD_H },
+}
 
 export interface PosterOptions {
   template: PosterTemplate
@@ -35,12 +50,12 @@ export interface PosterOptions {
   text: string
   /** 在一起的天数（由调用方从 START_AT 算好；负数按 0 画） */
   days: number
+  /** 照片本身的不透明度 0–1；只作用于照片层，不影响文字与装饰 */
+  photoOpacity: number
 }
 
 export const TEMPLATES: { id: PosterTemplate; name: string }[] = [
   { id: 'camera', name: '透明相机' },
-  { id: 'pure', name: '纯字' },
-  { id: 'classic', name: '经典' },
   { id: 'angel', name: '天使' },
   { id: 'polka', name: '波点' },
 ]
@@ -68,14 +83,10 @@ export const FONTS: { id: PosterFont; name: string; stack: string }[] = [
 
 const fontStackOf = (id: PosterFont) => FONTS.find((f) => f.id === id)?.stack ?? SERIF_STACK
 
-/* ---------- 固定文案：两个人的名字与起点只在这里写一次 ---------- */
+/* ---------- 固定文案：品牌标识只在这里写一次 ---------- */
 
-const PAIR = '君阳 & 清菡'
 const BRAND = 'Y&H'
 const WITH_LINE = '在一起'
-const SINCE_LINE = `自 ${START_AT.getFullYear()}.${String(START_AT.getMonth() + 1).padStart(2, '0')}.${String(
-  START_AT.getDate()
-).padStart(2, '0')} 起`
 
 /* ============================================================
    基础画法
@@ -147,23 +158,6 @@ function heartPath(ctx: Ctx, cx: number, cy: number, s: number): void {
   ctx.closePath()
 }
 
-/** 四角星，用来点在空白处当装饰 */
-function sparklePath(ctx: Ctx, cx: number, cy: number, r: number): void {
-  ctx.beginPath()
-  ctx.moveTo(cx, cy - r)
-  ctx.quadraticCurveTo(cx + r * 0.16, cy - r * 0.16, cx + r, cy)
-  ctx.quadraticCurveTo(cx + r * 0.16, cy + r * 0.16, cx, cy + r)
-  ctx.quadraticCurveTo(cx - r * 0.16, cy + r * 0.16, cx - r, cy)
-  ctx.quadraticCurveTo(cx - r * 0.16, cy - r * 0.16, cx, cy - r)
-  ctx.closePath()
-}
-
-function sparkle(ctx: Ctx, cx: number, cy: number, r: number, fill: string): void {
-  sparklePath(ctx, cx, cy, r)
-  ctx.fillStyle = fill
-  ctx.fill()
-}
-
 function drawCloud(ctx: Ctx, x: number, y: number, s: number, alpha: number): void {
   ctx.save()
   ctx.globalAlpha = alpha
@@ -202,7 +196,7 @@ function paintImageBox(
   w: number,
   h: number,
   radius: number,
-  opts: { focusY?: number; tone?: [string, string]; heartAlpha?: number } = {}
+  opts: { focusY?: number; tone?: [string, string]; heartAlpha?: number; opacity?: number } = {}
 ): void {
   const focusY = opts.focusY ?? 0.4
   ctx.save()
@@ -219,7 +213,12 @@ function paintImageBox(
       const sh = h / scale
       const sx = (iw - sw) / 2
       const sy = (ih - sh) * focusY
-      ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+      /* 透明度只包住照片这一次绘制：占位底、蒙层与文字都不受影响 */
+      const alpha = Math.max(0, Math.min(1, opts.opacity ?? 1))
+      ctx.save()
+      ctx.globalAlpha = alpha
+      if (alpha > 0) ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+      ctx.restore()
       drawn = true
     }
   }
@@ -789,7 +788,7 @@ const ANGEL_SKINS: Record<WingStyle, AngelSkin> = {
 }
 
 /* ============================================================
-   五套模板
+   三套模板
    ============================================================ */
 
 const dayTextOf = (days: number) => String(Math.max(0, Math.round(days)))
@@ -827,7 +826,7 @@ function paintAngel(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, nu
   ctx.fill()
   ctx.restore()
 
-  paintImageBox(ctx, img, px, py, pw, ph, pr, { focusY: 0.4 })
+  paintImageBox(ctx, img, px, py, pw, ph, pr, { focusY: 0.4, opacity: o.photoOpacity })
 
   ctx.save()
   roundRect(ctx, px, py, pw, ph, pr)
@@ -898,335 +897,159 @@ function drawTape(ctx: Ctx, x: number, y: number, angle: number, w: number, h: n
   ctx.restore()
 }
 
-/** 波点：圆点底 + 拍立得白框 + 两角胶带，照片稍微带一点手账味 */
+/** 波点：4:3 横版，圆点底 + 拍立得白框 + 两角胶带，照片稍微带一点手账味 */
 function paintPolka(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, num: string): void {
-  const g = ctx.createLinearGradient(0, 0, 0, POSTER_H)
+  const W = CARD_W
+  const H = CARD_H
+  const g = ctx.createLinearGradient(0, 0, 0, H)
   g.addColorStop(0, '#fbdbe1')
   g.addColorStop(1, '#f5bcc9')
   ctx.fillStyle = g
-  ctx.fillRect(0, 0, POSTER_W, POSTER_H)
+  ctx.fillRect(0, 0, W, H)
 
   ctx.fillStyle = 'rgba(255,255,255,0.58)'
-  const step = 62
-  for (let row = 0; row * step < POSTER_H + step; row++) {
-    const y = row * step - 6
+  const step = 74
+  for (let row = 0; row * step < H + step; row++) {
+    const y = row * step - 8
     const offset = row % 2 === 0 ? 0 : step / 2
-    for (let x = offset - step; x < POSTER_W + step; x += step) {
+    for (let x = offset - step; x < W + step; x += step) {
       ctx.beginPath()
-      ctx.arc(x, y, 7.5, 0, Math.PI * 2)
+      ctx.arc(x, y, 9, 0, Math.PI * 2)
       ctx.fill()
     }
   }
 
-  paintBrandHeader(ctx, 800, 48, '#cf637f')
+  paintBrandHeader(ctx, 800, 106, '#cf637f', 40)
 
-  const fx = 532
-  const fy = 64
-  const fw = 536
-  const fh = 464
-  const fr = 26
+  const fx = 404
+  const fy = 174
+  const fw = 792
+  const fh = 724
+  const fr = 32
+  const pad = 26
 
   ctx.save()
   ctx.shadowColor = 'rgba(168, 82, 102, 0.34)'
-  ctx.shadowBlur = 40
-  ctx.shadowOffsetY = 16
+  ctx.shadowBlur = 44
+  ctx.shadowOffsetY = 18
   roundRect(ctx, fx, fy, fw, fh, fr)
   ctx.fillStyle = '#fffdfd'
   ctx.fill()
   ctx.restore()
 
-  paintImageBox(ctx, img, fx + 20, fy + 20, fw - 40, fh - 40, 14, { focusY: 0.4 })
+  const ix = fx + pad
+  const iy = fy + pad
+  const iw = fw - pad * 2
+  const ih = fh - pad * 2
+  paintImageBox(ctx, img, ix, iy, iw, ih, 18, { focusY: 0.4, opacity: o.photoOpacity })
 
   ctx.save()
-  roundRect(ctx, fx + 20, fy + 20, fw - 40, fh - 40, 14)
+  roundRect(ctx, ix, iy, iw, ih, 18)
   ctx.clip()
-  const veil = ctx.createLinearGradient(0, fy + 20, 0, fy + fh - 20)
+  const veil = ctx.createLinearGradient(0, iy, 0, iy + ih)
   veil.addColorStop(0, 'rgba(46, 22, 30, 0.3)')
   veil.addColorStop(0.3, 'rgba(46, 22, 30, 0.05)')
   veil.addColorStop(0.68, 'rgba(46, 22, 30, 0.08)')
   veil.addColorStop(1, 'rgba(46, 22, 30, 0.36)')
   ctx.fillStyle = veil
-  ctx.fillRect(fx + 20, fy + 20, fw - 40, fh - 40)
+  ctx.fillRect(ix, iy, iw, ih)
   ctx.restore()
 
   ctx.save()
-  ctx.font = fontSpec(500, 25, SANS_STACK)
+  ctx.font = fontSpec(500, 28, SANS_STACK)
   ctx.fillStyle = 'rgba(255,255,255,0.96)'
   ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
   ctx.shadowBlur = 10
   ctx.shadowOffsetY = 2
-  drawSpaced(ctx, WITH_LINE, 800, fy + 74, 1.5)
+  drawSpaced(ctx, WITH_LINE, 800, iy + 64, 1.8)
   ctx.restore()
 
-  const size = numberSize(ctx, num, 190, 430)
-  drawBigNumber(ctx, num, 800, 372, {
+  const size = numberSize(ctx, num, 282, 650)
+  drawBigNumber(ctx, num, 800, 652, {
     size,
-    maxWidth: 430,
+    maxWidth: 650,
     fill: '#ffffff',
     shadow: 'rgba(88, 28, 46, 0.45)',
-    shadowBlur: 24,
+    shadowBlur: 28,
     shadowY: 8,
   })
 
-  drawTape(ctx, fx + 42, fy + 4, -0.34, 122, 32, 'rgba(250, 206, 170, 0.86)')
-  drawTape(ctx, fx + fw - 42, fy + 4, 0.34, 122, 32, 'rgba(176, 210, 238, 0.86)')
+  drawTape(ctx, fx + 64, fy + 4, -0.34, 158, 40, 'rgba(250, 206, 170, 0.86)')
+  drawTape(ctx, fx + fw - 64, fy + 4, 0.34, 158, 40, 'rgba(176, 210, 238, 0.86)')
 
   drawCaption(ctx, {
     text: o.text,
     font: o.font,
     x: 800,
-    y: 606,
-    maxWidth: 1180,
+    y: 1074,
+    maxWidth: 1280,
     color: '#a64f66',
-    size: 34,
+    size: 40,
   })
 }
 
-/** 经典：一张蓝头日历页，左边数字和名字、右边照片 */
-function paintClassic(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, num: string): void {
-  ctx.fillStyle = '#f7efe5'
-  ctx.fillRect(0, 0, POSTER_W, POSTER_H)
-
-  const cardX = 92
-  const cardY = 42
-  const cardW = 1416
-  const cardH = 556
-  const cardR = 30
-
-  ctx.save()
-  ctx.shadowColor = 'rgba(128, 96, 74, 0.22)'
-  ctx.shadowBlur = 38
-  ctx.shadowOffsetY = 14
-  roundRect(ctx, cardX, cardY, cardW, cardH, cardR)
-  ctx.fillStyle = '#fffdf9'
-  ctx.fill()
-  ctx.restore()
-
-  // 蓝头只在卡片内出血，圆角由 clip 兜住
-  ctx.save()
-  roundRect(ctx, cardX, cardY, cardW, cardH, cardR)
-  ctx.clip()
-  const band = ctx.createLinearGradient(0, cardY, 0, cardY + 96)
-  band.addColorStop(0, '#82aada')
-  band.addColorStop(1, '#5f89c2')
-  ctx.fillStyle = band
-  ctx.fillRect(cardX, cardY, cardW, 96)
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.fillRect(cardX, cardY + 96, cardW, 2)
-  ctx.restore()
-
-  // 蓝头里的小星星给纯文字页头加一点手账味
-  sparkle(ctx, cardX + 56, cardY + 48, 11, 'rgba(255,255,255,0.45)')
-  sparkle(ctx, cardX + cardW - 56, cardY + 48, 8, 'rgba(255,255,255,0.4)')
-
-  ctx.save()
-  ctx.font = fontSpec(600, 30, SERIF_STACK)
-  ctx.fillStyle = 'rgba(255,255,255,0.97)'
-  drawSpaced(ctx, BRAND, 800, cardY + 60, 4.5)
-  ctx.restore()
-
-  /* 左侧：数字 + 天 + 两个名字 */
-  const cx = 470
-  const baseSize = 236
-  ctx.save()
-  ctx.font = fontSpec(800, baseSize, SANS_STACK)
-  let nSize = baseSize
-  const rawW = ctx.measureText(num).width
-  if (rawW > 540) nSize = Math.floor((baseSize * 540) / rawW)
-  ctx.font = fontSpec(800, nSize, SANS_STACK)
-  const nw = ctx.measureText(num).width
-  const unitSize = Math.round(nSize * 0.2)
-  ctx.font = fontSpec(500, unitSize, SANS_STACK)
-  const uw = ctx.measureText('天').width
-  const totalW = nw + nSize * 0.09 + uw
-  const left = cx - totalW / 2
-
-  ctx.textAlign = 'left'
-  ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = '#36435c'
-  ctx.font = fontSpec(800, nSize, SANS_STACK)
-  ctx.fillText(num, left, 392)
-  ctx.fillStyle = '#8a97ad'
-  ctx.font = fontSpec(500, unitSize, SANS_STACK)
-  ctx.fillText('天', left + nw + nSize * 0.09, 392)
-  ctx.restore()
-
-  ctx.save()
-  ctx.font = fontSpec(500, 28, SERIF_STACK)
-  ctx.fillStyle = '#6f7f99'
-  drawSpaced(ctx, `${PAIR} 在一起`, cx, 470, 2)
-  ctx.restore()
-
-  ctx.fillStyle = '#eadbc9'
-  roundRect(ctx, cx - 60, 496, 120, 2, 1)
-  ctx.fill()
-
-  drawCaption(ctx, {
-    text: o.text,
-    font: o.font,
-    x: cx,
-    y: 546,
-    maxWidth: 600,
-    color: '#a97a60',
-    size: 32,
-  })
-
-  /* 右侧：照片 */
-  const px = 900
-  const py = 174
-  const pw = 522
-  const ph = 372
-  ctx.save()
-  ctx.shadowColor = 'rgba(100, 80, 60, 0.24)'
-  ctx.shadowBlur = 26
-  ctx.shadowOffsetY = 10
-  roundRect(ctx, px - 8, py - 8, pw + 16, ph + 16, 28)
-  ctx.fillStyle = '#ffffff'
-  ctx.fill()
-  ctx.restore()
-  paintImageBox(ctx, img, px, py, pw, ph, 22, { focusY: 0.4 })
-}
-
-/** 纯字：不依赖照片，数字和留白自己撑住整张 */
-function paintPure(ctx: Ctx, o: PosterOptions): void {
-  ctx.fillStyle = '#fff9f4'
-  ctx.fillRect(0, 0, POSTER_W, POSTER_H)
-
-  const glow = ctx.createRadialGradient(800, 320, 80, 800, 320, 620)
-  glow.addColorStop(0, 'rgba(249, 205, 216, 0.5)')
-  glow.addColorStop(1, 'rgba(249, 205, 216, 0)')
-  ctx.fillStyle = glow
-  ctx.fillRect(0, 0, POSTER_W, POSTER_H)
-
-  ctx.fillStyle = 'rgba(248, 203, 214, 0.36)'
-  ctx.beginPath()
-  ctx.arc(60, 640, 250, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.arc(1560, 10, 220, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.save()
-  roundRect(ctx, 26, 26, POSTER_W - 52, POSTER_H - 52, 22)
-  ctx.lineWidth = 2
-  ctx.strokeStyle = '#f0d7cf'
-  ctx.stroke()
-  ctx.restore()
-
-  paintBrandHeader(ctx, 800, 96, '#c57b89', 30)
-  sparkle(ctx, 648, 86, 9, '#eab0bb')
-  sparkle(ctx, 952, 86, 7, '#eab0bb')
-
-  const num = dayTextOf(o.days)
-  const size = numberSize(ctx, num, 300, 880)
-  const grad = ctx.createLinearGradient(0, 190, 0, 420)
-  grad.addColorStop(0, '#8d5461')
-  grad.addColorStop(1, '#b67e8b')
-  drawBigNumber(ctx, num, 800, 398, {
-    size,
-    maxWidth: 880,
-    fill: grad,
-    weight: 800,
-  })
-
-  // 手画的一道粉线：不追求正圆，带一点手写的弯
-  ctx.save()
-  ctx.lineCap = 'round'
-  ctx.strokeStyle = 'rgba(242, 169, 186, 0.9)'
-  ctx.lineWidth = 10
-  ctx.beginPath()
-  ctx.moveTo(614, 440)
-  ctx.bezierCurveTo(700, 466, 900, 468, 990, 436)
-  ctx.stroke()
-  ctx.restore()
-
-  ctx.save()
-  ctx.font = fontSpec(500, 28, SERIF_STACK)
-  ctx.fillStyle = '#8b6a70'
-  drawSpaced(ctx, `${PAIR} 在一起`, 800, 512, 3)
-  ctx.restore()
-
-  ctx.save()
-  ctx.font = fontSpec(400, 18, SANS_STACK)
-  ctx.fillStyle = '#b89aa0'
-  drawSpaced(ctx, SINCE_LINE, 800, 552, 2)
-  ctx.restore()
-
-  sparkle(ctx, 508, 220, 13, '#f4bcc8')
-  sparkle(ctx, 1108, 262, 9, '#f4bcc8')
-  sparkle(ctx, 486, 352, 8, '#f7cbd4')
-  sparkle(ctx, 1138, 160, 8, '#f7cbd4')
-
-  drawCaption(ctx, {
-    text: o.text,
-    font: o.font,
-    x: 800,
-    y: 602,
-    maxWidth: 1120,
-    color: '#9c5f6b',
-    size: 32,
-  })
-}
-
-/** 透明相机：暗色取景框 + 四角对焦括号 + 色散大数字 */
+/** 透明相机：4:3 横版，暗色取景框 + 四角对焦括号 + 色散大数字 */
 function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, num: string): void {
-  const g = ctx.createLinearGradient(0, 0, POSTER_W, POSTER_H)
+  const W = CARD_W
+  const H = CARD_H
+  const g = ctx.createLinearGradient(0, 0, W, H)
   g.addColorStop(0, '#2c2229')
   g.addColorStop(1, '#191317')
   ctx.fillStyle = g
-  ctx.fillRect(0, 0, POSTER_W, POSTER_H)
+  ctx.fillRect(0, 0, W, H)
 
-  const glow = ctx.createRadialGradient(800, 300, 60, 800, 300, 700)
+  const glow = ctx.createRadialGradient(800, 560, 80, 800, 560, 800)
   glow.addColorStop(0, 'rgba(242, 166, 180, 0.22)')
   glow.addColorStop(1, 'rgba(242, 166, 180, 0)')
   ctx.fillStyle = glow
-  ctx.fillRect(0, 0, POSTER_W, POSTER_H)
+  ctx.fillRect(0, 0, W, H)
 
   // 胶片齿孔
   ctx.fillStyle = 'rgba(255,255,255,0.09)'
-  for (let y = 54; y < 600; y += 54) {
-    roundRect(ctx, 26, y, 14, 26, 4)
+  for (let y = 78; y < H - 34; y += 64) {
+    roundRect(ctx, 30, y, 16, 32, 5)
     ctx.fill()
-    roundRect(ctx, POSTER_W - 40, y, 14, 26, 4)
+    roundRect(ctx, W - 46, y, 16, 32, 5)
     ctx.fill()
   }
 
   // 顶部取景信息
   ctx.save()
   ctx.beginPath()
-  ctx.arc(86, 50, 6, 0, Math.PI * 2)
+  ctx.arc(104, 88, 7, 0, Math.PI * 2)
   ctx.fillStyle = '#f47c95'
   ctx.fill()
-  ctx.font = fontSpec(600, 16, MONO_STACK)
+  ctx.font = fontSpec(600, 18, MONO_STACK)
   ctx.fillStyle = 'rgba(255,255,255,0.66)'
   ctx.textBaseline = 'middle'
-  ctx.fillText('REC', 102, 51)
+  ctx.fillText('REC', 122, 89)
   ctx.restore()
 
   ctx.save()
-  ctx.font = fontSpec(600, 27, SERIF_STACK)
+  ctx.font = fontSpec(600, 36, SERIF_STACK)
   ctx.fillStyle = 'rgba(255,255,255,0.9)'
-  drawSpaced(ctx, BRAND, 800, 60, 5)
+  drawSpaced(ctx, BRAND, 800, 96, 5.5)
   ctx.restore()
 
   ctx.save()
-  ctx.font = fontSpec(600, 16, MONO_STACK)
+  ctx.font = fontSpec(600, 18, MONO_STACK)
   ctx.fillStyle = 'rgba(255,255,255,0.55)'
   ctx.textAlign = 'right'
   ctx.textBaseline = 'middle'
-  ctx.fillText(`DAY ${num}`, 1516, 51)
+  ctx.fillText(`DAY ${num}`, 1518, 89)
   ctx.restore()
 
-  const px = 560
-  const py = 96
-  const pw = 480
-  const ph = 400
-  const pr = 22
+  const px = 390
+  const py = 196
+  const pw = 820
+  const ph = 660
+  const pr = 30
 
   paintImageBox(ctx, img, px, py, pw, ph, pr, {
     focusY: 0.4,
     tone: ['#3b2d35', '#241b21'],
     heartAlpha: 0.2,
+    opacity: o.photoOpacity,
   })
 
   ctx.save()
@@ -1251,11 +1074,11 @@ function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, n
   // 四角对焦括号，摆在照片外面一点
   ctx.save()
   ctx.strokeStyle = 'rgba(255,255,255,0.88)'
-  ctx.lineWidth = 4
+  ctx.lineWidth = 5
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  const ox = 16
-  const arm = 34
+  const ox = 26
+  const arm = 46
   const x0 = px - ox
   const y0 = py - ox
   const x1 = px + pw + ox
@@ -1277,48 +1100,48 @@ function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, n
   ctx.restore()
 
   ctx.save()
-  ctx.font = fontSpec(500, 22, SANS_STACK)
+  ctx.font = fontSpec(500, 28, SANS_STACK)
   ctx.fillStyle = 'rgba(255,255,255,0.92)'
   ctx.shadowColor = 'rgba(0,0,0,0.4)'
-  ctx.shadowBlur = 8
-  drawSpaced(ctx, WITH_LINE, 800, py + 46, 1.5)
+  ctx.shadowBlur = 10
+  drawSpaced(ctx, WITH_LINE, 800, py + 66, 1.8)
   ctx.restore()
 
-  const size = numberSize(ctx, num, 172, 420)
+  const size = numberSize(ctx, num, 282, 700)
   ctx.save()
   ctx.font = fontSpec(800, size, SANS_STACK)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   ctx.fillStyle = 'rgba(122, 224, 255, 0.36)'
-  ctx.fillText(num, 795, 362)
+  ctx.fillText(num, 793, 635)
   ctx.fillStyle = 'rgba(255, 126, 164, 0.42)'
-  ctx.fillText(num, 805, 362)
+  ctx.fillText(num, 807, 635)
   ctx.restore()
 
-  drawBigNumber(ctx, num, 800, 362, {
+  drawBigNumber(ctx, num, 800, 635, {
     size,
-    maxWidth: 420,
+    maxWidth: 700,
     fill: '#ffffff',
     shadow: 'rgba(0, 0, 0, 0.45)',
-    shadowBlur: 22,
-    shadowY: 6,
+    shadowBlur: 28,
+    shadowY: 8,
   })
 
   drawCaption(ctx, {
     text: o.text,
     font: o.font,
     x: 800,
-    y: 580,
-    maxWidth: 1180,
+    y: 1074,
+    maxWidth: 1280,
     color: 'rgba(250, 226, 232, 0.94)',
-    size: 32,
+    size: 40,
     shadow: 'rgba(0,0,0,0.4)',
   })
 
   ctx.save()
-  ctx.font = fontSpec(500, 13, MONO_STACK)
+  ctx.font = fontSpec(500, 15, MONO_STACK)
   ctx.fillStyle = 'rgba(255,255,255,0.28)'
-  drawSpaced(ctx, 'yyyhhh · Y&H', 800, 622, 3)
+  drawSpaced(ctx, 'yyyhhh · Y&H', 800, 1152, 3.4)
   ctx.restore()
 }
 
@@ -1327,21 +1150,23 @@ function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, n
    ============================================================ */
 
 /**
- * 把整张卡片画到 ctx 上，画布可以是任意尺寸（设计稿 1600×640 等比缩放）。
- * ctx 需要已经是最终像素尺寸；这里负责清屏与按比例缩放，不改动调用方的变换。
+ * 把整张卡片画到 ctx 上，画布可以是任意尺寸（按模板设计稿等比缩放）。
+ * ctx 需要已经是最终像素尺寸；不传宽高时取该模板的设计稿尺寸。
+ * 这里负责清屏与按比例缩放，不改动调用方的变换。
  */
 export function paintPoster(
   ctx: Ctx,
   o: PosterOptions,
   img: HTMLImageElement | null,
-  width: number = POSTER_W,
-  height: number = POSTER_H
+  width: number = POSTER_SIZES[o.template].w,
+  height: number = POSTER_SIZES[o.template].h
 ): void {
+  const design = POSTER_SIZES[o.template]
   const num = dayTextOf(o.days)
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, width, height)
-  ctx.scale(width / POSTER_W, height / POSTER_H)
+  ctx.scale(width / design.w, height / design.h)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   switch (o.template) {
@@ -1350,12 +1175,6 @@ export function paintPoster(
       break
     case 'polka':
       paintPolka(ctx, o, img, num)
-      break
-    case 'classic':
-      paintClassic(ctx, o, img, num)
-      break
-    case 'pure':
-      paintPure(ctx, o)
       break
     case 'camera':
       paintCamera(ctx, o, img, num)
@@ -1381,16 +1200,17 @@ export function paintWingThumb(ctx: Ctx, style: WingStyle, size: number): void {
   ctx.restore()
 }
 
-/** 导出整张 PNG；画布取设计稿原尺寸，保证存下来清晰 */
+/** 导出整张 PNG；画布取各模板设计稿原尺寸，保证存下来清晰 */
 export async function renderPosterBlob(o: PosterOptions, img: HTMLImageElement | null): Promise<Blob> {
   /* 翅膀是位图：等它到位再落笔，免得手快存下一张没有翅膀的卡片 */
   await preloadPosterWings()
+  const { w, h } = POSTER_SIZES[o.template]
   const canvas = document.createElement('canvas')
-  canvas.width = POSTER_W
-  canvas.height = POSTER_H
+  canvas.width = w
+  canvas.height = h
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('当前浏览器不支持画布导出')
-  paintPoster(ctx, o, img)
+  paintPoster(ctx, o, img, w, h)
   return await new Promise<Blob>((resolve, reject) => {
     try {
       canvas.toBlob((blob) => {
@@ -1411,6 +1231,8 @@ export interface PosterPrefs {
   font: PosterFont
   text: string
   photoId: string | null
+  /** 照片透明度 0–1 */
+  opacity: number
 }
 
 export const DEFAULT_POSTER_PREFS: PosterPrefs = {
@@ -1419,6 +1241,7 @@ export const DEFAULT_POSTER_PREFS: PosterPrefs = {
   font: 'serif',
   text: '',
   photoId: null,
+  opacity: 1,
 }
 
 const PREFS_KEY = 'yyyhhh:poster:v1'
@@ -1437,7 +1260,11 @@ export function readPosterPrefs(): PosterPrefs {
     const font = FONTS.some((f) => f.id === v.font) ? (v.font as PosterFont) : DEFAULT_POSTER_PREFS.font
     const text = typeof v.text === 'string' ? v.text.slice(0, POSTER_MAX_TEXT) : ''
     const photoId = typeof v.photoId === 'string' ? v.photoId : null
-    return { template, wing, font, text, photoId }
+    const opacity =
+      typeof v.opacity === 'number' && Number.isFinite(v.opacity)
+        ? Math.min(1, Math.max(0, v.opacity))
+        : DEFAULT_POSTER_PREFS.opacity
+    return { template, wing, font, text, photoId, opacity }
   } catch {
     return { ...DEFAULT_POSTER_PREFS }
   }

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   FONTS,
-  POSTER_H,
   POSTER_MAX_TEXT,
-  POSTER_W,
+  POSTER_SIZES,
   TEMPLATES,
   WINGS,
   paintPoster,
@@ -74,6 +73,9 @@ function TemplateThumb({
   tick: number
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const size = POSTER_SIZES[template]
+  const thumbW = 200
+  const thumbH = Math.round((thumbW * size.h) / size.w)
 
   useEffect(() => {
     const cv = ref.current
@@ -81,10 +83,10 @@ function TemplateThumb({
     const ctx = cv.getContext('2d')
     if (!ctx) return
     /* 缩略图不画那句文案：它一改每个字都要重画五张缩略图，而且那么小也看不清 */
-    paintPoster(ctx, { template, wing, font, text: '', days }, img, cv.width, cv.height)
+    paintPoster(ctx, { template, wing, font, text: '', days, photoOpacity: 1 }, img, cv.width, cv.height)
   }, [template, wing, font, days, img, tick])
 
-  return <canvas ref={ref} width={200} height={80} className="poster-thumb-canvas" aria-hidden="true" />
+  return <canvas ref={ref} width={thumbW} height={thumbH} className="poster-thumb-canvas" aria-hidden="true" />
 }
 
 function WingThumb({ wing, tick }: { wing: WingStyle; tick: number }) {
@@ -239,6 +241,7 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
   const [font, setFont] = useState<PosterFont>(init.prefs.font)
   const [text, setText] = useState(init.prefs.text)
   const [photoId, setPhotoId] = useState<string | null>(init.photoId)
+  const [opacity, setOpacity] = useState(init.prefs.opacity)
 
   /** 从设备选的那张不落盘：它只活在这个会话里 */
   const [file, setFile] = useState<{ url: string } | null>(null)
@@ -291,8 +294,8 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
 
   /* 记得上次的选择；但上传的本地照片不存 */
   useEffect(() => {
-    writePosterPrefs({ template, wing, font, text, photoId })
-  }, [template, wing, font, text, photoId])
+    writePosterPrefs({ template, wing, font, text, photoId, opacity })
+  }, [template, wing, font, text, photoId, opacity])
 
   /*
    * 导出要求画布不被跨域污染，所以照片必须带 crossOrigin 重新加载一次
@@ -322,14 +325,18 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
     }
   }, [src])
 
-  /* 预览：状态一变就整张重画，和导出走同一个 paintPoster */
-  useEffect(() => {
+  /*
+   * 预览：状态一变就整张重画，和导出走同一个 paintPoster。
+   * 切模板会改 canvas 的宽高属性（4:3 与 2.5:1 尺寸不同），
+   * 用 layout effect 在浏览器绘制前补上，避免闪一帧空白。
+   */
+  useLayoutEffect(() => {
     const cv = previewRef.current
     if (!cv) return
     const ctx = cv.getContext('2d')
     if (!ctx) return
-    paintPoster(ctx, { template, wing, font, text, days }, img)
-  }, [template, wing, font, text, days, img, wingsTick])
+    paintPoster(ctx, { template, wing, font, text, days, photoOpacity: opacity }, img)
+  }, [template, wing, font, text, days, img, wingsTick, opacity])
 
   const requestClose = useCallback(() => {
     if (closing) return
@@ -403,8 +410,8 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
   }
 
   const buildBlob = useCallback(
-    () => renderPosterBlob({ template, wing, font, text, days }, img),
-    [template, wing, font, text, days, img]
+    () => renderPosterBlob({ template, wing, font, text, days, photoOpacity: opacity }, img),
+    [template, wing, font, text, days, opacity, img]
   )
 
   /* 文件名带上日期，连着存好几张不会互相覆盖 */
@@ -497,7 +504,12 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
             onClick={() => setPickerOpen(true)}
             aria-label="换一张照片"
           >
-            <canvas ref={previewRef} width={POSTER_W} height={POSTER_H} className="poster-canvas" />
+            <canvas
+              ref={previewRef}
+              width={POSTER_SIZES[template].w}
+              height={POSTER_SIZES[template].h}
+              className="poster-canvas"
+            />
             <span className="poster-preview-hint" aria-hidden="true">
               <PhotoIcon size={13} />
               点照片换图
@@ -613,6 +625,20 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
               })}
             </div>
           )}
+
+          <label className="poster-opacity">
+            <span>照片透明度</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(opacity * 100)}
+              aria-label="照片透明度"
+              onChange={(e) => setOpacity(Number(e.target.value) / 100)}
+            />
+            <b>{Math.round(opacity * 100)}%</b>
+          </label>
 
           <div className="poster-actions">
             <button type="button" className="poster-save" onClick={() => void save()} disabled={busy !== null}>

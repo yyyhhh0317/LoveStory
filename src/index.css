@@ -3169,8 +3169,12 @@ html[data-scroll='locked'] .page-scroll {
 
 .poster-tpl-thumb {
   position: relative;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
+  /* 缩略图统一用 4:3 方框：4:3 模板填满，天使 2.5:1 居中留白 */
+  aspect-ratio: 4 / 3;
   border: 2px solid transparent;
   border-radius: var(--r-md);
   overflow: hidden;
@@ -3180,9 +3184,10 @@ html[data-scroll='locked'] .page-scroll {
 
 .poster-thumb-canvas {
   display: block;
-  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
   height: auto;
-  aspect-ratio: 5 / 2;
 }
 
 .poster-tpl-name {
@@ -3387,6 +3392,34 @@ html[data-scroll='locked'] .page-scroll {
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-soft);
+}
+
+/* ---------- 照片透明度 ---------- */
+
+.poster-opacity {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  font-size: var(--fs-meta);
+  letter-spacing: var(--ls-meta);
+  color: var(--ink-faint);
+}
+
+.poster-opacity input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: var(--h-md);
+  accent-color: var(--btn);
+  background: transparent;
+}
+
+.poster-opacity b {
+  flex: none;
+  min-width: 4ch;
+  text-align: right;
+  font-weight: 400;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 保存 / 分享 ---------- */

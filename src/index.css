@@ -2940,3 +2940,706 @@ html[data-scroll='locked'] .page-scroll {
   letter-spacing: var(--ls-meta);
   color: var(--ink-ghost);
 }
+
+/* ============================================================
+   保存照片（首页 / 详情页打开的全屏编辑器）
+   ============================================================ */
+
+/* 首页左上角的入口：和右上角背景开关成对，但染成主色，让人知道这是「去做一张图」 */
+.home-poster-btn {
+  position: absolute;
+  top: calc(var(--sp-5) + env(safe-area-inset-top));
+  left: var(--sp-5);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: var(--h-xl);
+  height: var(--h-xl);
+  border: 1px solid var(--line);
+  border-radius: var(--r-circle);
+  background: var(--surface);
+  color: var(--btn);
+  box-shadow: var(--shadow-soft);
+  transition: color var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease),
+    transform var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-poster-btn:hover {
+    color: var(--ink);
+    border-color: var(--accent);
+  }
+}
+
+.home-poster-btn:active {
+  background: var(--surface-2);
+  transform: scale(0.94);
+}
+
+/*
+ * 层级：压在沉浸视图（40）与上传面板（50）之上、提示条（60）之下。
+ * 从详情页点进来时详情页仍留在背后，关掉卡片就回到那张照片。
+ */
+.poster {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  animation: poster-in var(--dur-3) var(--ease);
+}
+
+.poster.closing {
+  animation: poster-out 0.2s var(--ease-soft) forwards;
+  pointer-events: none;
+}
+
+@keyframes poster-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes poster-out {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.poster-head {
+  flex: none;
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: calc(var(--sp-4) + env(safe-area-inset-top)) var(--sp-4) var(--sp-3);
+}
+
+.poster-back {
+  display: grid;
+  place-items: center;
+  width: var(--h-xl);
+  height: var(--h-xl);
+  border-radius: var(--r-circle);
+  color: var(--btn);
+  transition: background-color var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-back:hover {
+    background: var(--surface-2);
+  }
+}
+
+.poster-back:active {
+  background: var(--line);
+}
+
+.poster-title {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-serif);
+  font-size: var(--fs-display);
+  font-weight: 400;
+  letter-spacing: var(--ls-title);
+  color: var(--ink);
+}
+
+.poster-head-gap {
+  display: block;
+}
+
+.poster-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.poster-stage {
+  flex: none;
+  padding: var(--sp-2) var(--sp-5) var(--sp-6);
+}
+
+.poster-preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 0;
+  border-radius: var(--r-lg);
+  background: transparent;
+  box-shadow: 0 18px 44px -22px rgba(130, 74, 88, 0.55), 0 4px 12px -6px rgba(130, 74, 88, 0.24);
+  transition: transform var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-preview:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.poster-preview:active {
+  transform: scale(0.993);
+}
+
+.poster-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--r-lg);
+}
+
+.poster-preview-hint {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 5px var(--sp-4);
+  border-radius: var(--r-pill);
+  background: rgba(52, 34, 40, 0.55);
+  color: #fff7f8;
+  font-size: var(--fs-micro);
+  letter-spacing: var(--ls-ui);
+  pointer-events: none;
+}
+
+.poster-note {
+  margin: var(--sp-3) 0 0;
+  text-align: center;
+  font-size: var(--fs-meta);
+  letter-spacing: var(--ls-meta);
+  color: var(--danger);
+}
+
+.poster-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  width: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+  padding: var(--sp-5) var(--sp-5) calc(var(--sp-6) + env(safe-area-inset-bottom));
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--surface);
+  box-shadow: 0 -18px 40px -34px rgba(140, 96, 108, 0.4);
+}
+
+/* ---------- 模板条 ---------- */
+
+.poster-templates {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0 var(--sp-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.poster-templates::-webkit-scrollbar {
+  display: none;
+}
+
+.poster-tpl {
+  flex: 1 1 0;
+  min-width: 62px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--ink-faint);
+  transition: color var(--dur-2) var(--ease);
+}
+
+.poster-tpl-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  border: 2px solid transparent;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-2);
+  transition: border-color var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
+}
+
+.poster-thumb-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 2;
+}
+
+.poster-tpl-name {
+  font-size: var(--fs-meta);
+  line-height: var(--lh-snug);
+  letter-spacing: var(--ls-meta);
+  white-space: nowrap;
+}
+
+.poster-tpl.is-on {
+  color: var(--ink);
+}
+
+.poster-tpl.is-on .poster-tpl-thumb {
+  border-color: var(--btn);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-tpl:hover {
+    color: var(--ink-soft);
+  }
+
+  .poster-tpl:not(.is-on):hover .poster-tpl-thumb {
+    border-color: var(--line-strong);
+  }
+}
+
+.poster-tpl:active .poster-tpl-thumb {
+  transform: scale(0.97);
+}
+
+/* 选中角标：小圆里一枚对勾，压在缩略图右下角 */
+.poster-check {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-circle);
+  background: var(--btn);
+  color: var(--btn-ink);
+  box-shadow: 0 2px 6px rgba(80, 40, 52, 0.3);
+}
+
+/* ---------- 翅膀样式 ---------- */
+
+.poster-wings {
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-1) 0 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.poster-wings::-webkit-scrollbar {
+  display: none;
+}
+
+.poster-wing-tile {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border: 2px solid transparent;
+  border-radius: var(--r-md);
+  overflow: visible;
+  /* 底色是每套皮肤自己的色（见 WINGS[].swatch 内联样式） */
+  background: var(--surface-2);
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease),
+    transform var(--dur-2) var(--ease);
+}
+
+.poster-wing-tile canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--r-md) - 2px);
+}
+
+.poster-wing-tile.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.poster-wing-tile .poster-check {
+  right: -5px;
+  bottom: -5px;
+  width: 17px;
+  height: 17px;
+  background: var(--surface);
+  color: var(--btn);
+  border: 1px solid var(--line);
+}
+
+.poster-wing-tile:active {
+  transform: scale(0.95);
+}
+
+/* ---------- 写一句 + 字体 ---------- */
+
+.poster-inputrow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: 46px;
+  padding: 0 var(--sp-2);
+  border-bottom: 1px solid var(--line);
+  transition: border-color var(--dur-2) var(--ease);
+}
+
+.poster-inputrow:focus-within {
+  border-bottom-color: var(--btn);
+}
+
+.poster-inputrow-icon {
+  flex: none;
+  color: #7e9fd0;
+}
+
+.poster-inputrow input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: var(--fs-ui);
+  letter-spacing: var(--ls-ui);
+  color: var(--ink);
+}
+
+.poster-inputrow input::placeholder {
+  color: var(--ink-ghost);
+}
+
+/* 焦点反馈交给整行的下划线（上面那条），不再叠一圈轮廓 */
+.poster-inputrow input:focus-visible {
+  outline: none;
+}
+
+.poster-fontbtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: var(--h-md);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  color: var(--ink-soft);
+  font-size: var(--fs-meta);
+  letter-spacing: var(--ls-ui);
+  transition: background-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease);
+}
+
+.poster-fontbtn svg {
+  color: #7e9fd0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-fontbtn:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+}
+
+.poster-fontbtn.is-on {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.poster-fonts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  animation: fade-in var(--dur-2) var(--ease);
+}
+
+.poster-font-chip {
+  height: 30px;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: var(--fs-ui);
+  letter-spacing: var(--ls-ui);
+  transition: border-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease),
+    background-color var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-font-chip:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+}
+
+.poster-font-chip.is-on {
+  border-color: var(--btn);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-soft);
+}
+
+/* ---------- 保存 / 分享 ---------- */
+
+.poster-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding-top: var(--sp-1);
+}
+
+.poster-save {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  height: 48px;
+  border-radius: var(--r-pill);
+  background: var(--btn);
+  color: var(--btn-ink);
+  font-size: var(--fs-read);
+  letter-spacing: var(--ls-title);
+  box-shadow: 0 14px 28px -14px rgba(120, 74, 88, 0.75);
+  transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease),
+    opacity var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-save:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 18px 32px -14px rgba(120, 74, 88, 0.78);
+  }
+}
+
+.poster-save:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 8px 16px -12px rgba(120, 74, 88, 0.7);
+}
+
+.poster-save:disabled,
+.poster-share:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.poster-share {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 48px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-pill);
+  color: var(--ink-soft);
+  font-size: var(--fs-ui);
+  letter-spacing: var(--ls-ui);
+  transition: background-color var(--dur-2) var(--ease), color var(--dur-2) var(--ease),
+    opacity var(--dur-2) var(--ease);
+}
+
+.poster-share svg {
+  color: #7e9fd0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-share:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+}
+
+.poster-share:active:not(:disabled) {
+  background: var(--line);
+  color: var(--ink);
+}
+
+/* ---------- 选照片面板 ---------- */
+
+.poster-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-6);
+  background: rgba(70, 50, 56, 0.36);
+  animation: fade-in var(--dur-3) var(--ease);
+}
+
+.poster-picker {
+  width: min(560px, 100%);
+  max-height: min(72vh, 560px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
+  animation: sheet-in var(--dur-3) var(--ease);
+}
+
+.poster-picker-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-4) var(--sp-4) var(--sp-3) var(--sp-6);
+}
+
+.poster-picker-head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-display);
+  font-weight: 400;
+  letter-spacing: var(--ls-title);
+  color: var(--ink);
+}
+
+.poster-picker-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-5) var(--sp-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.poster-pick {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-2);
+  transition: border-color var(--dur-2) var(--ease), transform var(--dur-2) var(--ease);
+}
+
+.poster-pick img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.poster-pick-blank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-deep);
+}
+
+.poster-pick:active {
+  transform: scale(0.97);
+}
+
+.poster-pick.is-on {
+  border-color: var(--btn);
+}
+
+.poster-pick-check {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-circle);
+  background: var(--btn);
+  color: var(--btn-ink);
+}
+
+.poster-pick--upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  border: 1.5px dashed var(--line-strong);
+  color: var(--ink-faint);
+  font-size: var(--fs-meta);
+  letter-spacing: var(--ls-meta);
+  cursor: pointer;
+  transition: border-color var(--dur-2) var(--ease), background-color var(--dur-2) var(--ease),
+    color var(--dur-2) var(--ease);
+}
+
+.poster-pick--upload svg {
+  color: var(--btn);
+}
+
+.poster-pick--upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .poster-pick:not(.is-on):hover {
+    border-color: var(--line-strong);
+  }
+
+  .poster-pick--upload:hover {
+    border-color: var(--accent);
+    background: var(--surface-2);
+    color: var(--ink-soft);
+  }
+}
+
+.poster-picker-empty {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--sp-6) var(--sp-6);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-body);
+  letter-spacing: var(--ls-meta);
+  color: var(--ink-faint);
+}
+
+@media (max-width: 720px) {
+  .poster-stage {
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
+  }
+
+  .poster-panel {
+    padding-left: var(--sp-4);
+    padding-right: var(--sp-4);
+  }
+
+  .poster-picker-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .poster-picker {
+    width: 100%;
+    max-height: 74vh;
+    border-bottom: 0;
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+  }
+
+  .poster-picker-grid {
+    padding-bottom: calc(var(--sp-5) + env(safe-area-inset-bottom));
+  }
+}

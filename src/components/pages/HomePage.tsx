@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { TogetherTimer } from '../TogetherTimer'
 import { HomeBgPanel } from '../HomeBgPanel'
-import { PhotoIcon } from '../icons'
+import { PhotoIcon, PosterIcon } from '../icons'
 import { useImgUrl } from '../../hooks/useImgUrl'
 import { isRemote } from '../../lib/repo'
 import { BG_ON_KEY, DEFAULT_FIT, blurOf, plateOf, readFit, veilOf, writeFit, type HomeBgFit } from '../../lib/homeBg'
@@ -32,6 +32,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 interface Props {
   /** 相册里的照片，只喂给背景调整条挑图。首页本身不依赖它 —— 计时器照常先出来 */
   photos: Photo[]
+  /** 打开「保存照片」 */
+  onOpenPoster: () => void
 }
 
 /**
@@ -46,7 +48,7 @@ interface Props {
  * 竖屏上就是「放大了也拖不动上下」。换成两段像素之后，富余量是自己算的，
  * 缩放多少就多出多少可拖的距离，两个方向一致。
  */
-export function HomePage({ photos }: Props) {
+export function HomePage({ photos, onOpenPoster }: Props) {
   const [on, setOn] = useState(readOn)
   const [fit, setFit] = useState<HomeBgFit>(readFit)
   const [editing, setEditing] = useState(false)
@@ -337,6 +339,16 @@ export function HomePage({ photos }: Props) {
       <div className="home-bg" ref={boxRef} aria-hidden="true">
         <div className="home-bg-photo" style={{ backgroundImage: `url(${src})`, ...bgStyle }} />
       </div>
+
+      <button
+        type="button"
+        className="home-poster-btn"
+        onClick={onOpenPoster}
+        aria-label="保存照片"
+        title="保存照片"
+      >
+        <PosterIcon size={20} />
+      </button>
 
       <button
         type="button"

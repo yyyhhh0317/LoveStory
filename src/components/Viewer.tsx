@@ -13,6 +13,7 @@ import {
   ArrowRightIcon,
   CloseIcon,
   MessageIcon,
+  PosterIcon,
   StarIcon,
   TrashIcon,
 } from './icons'
@@ -25,8 +26,12 @@ interface Props {
   onToggleFeatured: (photo: Photo) => void
   onSaveCaption: (photo: Photo, caption: string | null) => Promise<boolean>
   onDelete: (photo: Photo) => void
+  /** 把当前这张带进「保存照片」 */
+  onOpenPoster: (photo: Photo) => void
   messageCount: number
   onMessageCountChange: (delta: number) => void
+  /** 有别的全屏层压在详情页上面时（比如倒数日卡片），把键盘手势让出去 */
+  keyboardEnabled?: boolean
   /** 点开时那张缩略图在屏幕上的位置：有就从这里放大过来，没有就直接淡入 */
   origin?: FrameRect | null
 }
@@ -46,8 +51,10 @@ export function Viewer({
   onToggleFeatured,
   onSaveCaption,
   onDelete,
+  onOpenPoster,
   messageCount,
   onMessageCountChange,
+  keyboardEnabled = true,
   origin = null,
 }: Props) {
   const photo = photos[index]
@@ -352,6 +359,8 @@ export function Viewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      /* 上层弹层（倒数日卡片）打开时，Esc 和方向键归它管，别在背后翻页或关掉详情 */
+      if (!keyboardEnabled) return
       if (e.key === 'Escape') {
         if (editing) {
           setEditing(false)
@@ -368,7 +377,7 @@ export function Viewer({
     return () => window.removeEventListener('keydown', onKey)
     // go 在下方才声明，不能进依赖数组（TDZ）；闭包在 effect 执行时已就绪
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, index, photos.length, requestClose, onIndexChange])
+  }, [editing, index, photos.length, requestClose, onIndexChange, keyboardEnabled])
 
   if (!photo) return null
 
@@ -456,6 +465,15 @@ export function Viewer({
           <b>{pad(index + 1)}</b> / {pad(photos.length)}
         </div>
         <div className="viewer-tools">
+          <button
+            type="button"
+            className="icon-btn icon-btn--on-dark"
+            onClick={() => onOpenPoster(photo)}
+            title="保存照片"
+            aria-label="保存照片"
+          >
+            <PosterIcon size={17} />
+          </button>
           <button
             type="button"
             className={`icon-btn icon-btn--on-dark${photo.featuredAt ? ' on' : ''}`}

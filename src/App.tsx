@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Viewer } from './components/Viewer'
 import { UploadSheet } from './components/UploadSheet'
+import { PosterEditor } from './components/PosterEditor'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { BottomNav } from './components/BottomNav'
 import { PageHeader } from './components/PageHeader'
@@ -28,6 +29,8 @@ export default function App() {
   const [route, navigate] = useRoute()
   const [uploadOpen, setUploadOpen] = useState(false)
   const [viewer, setViewer] = useState<{ mode: ViewerMode; photoId: string } | null>(null)
+  /* 保存照片编辑器：不占路由，开在详情页 / 首页之上；photoId 是「从哪张点进来的」 */
+  const [poster, setPoster] = useState<{ photoId?: string } | null>(null)
   /* 点开时那张缩略图在屏幕上的位置，交给沉浸视图做放大动画 */
   const [origin, setOrigin] = useState<FrameRect | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -249,7 +252,7 @@ export default function App() {
 
       <div className="app-shell">
         {route === 'home' ? (
-          <HomePage photos={album.photos} />
+          <HomePage photos={album.photos} onOpenPoster={() => setPoster({})} />
         ) : (
           <div className="page">
             <PageHeader
@@ -319,6 +322,8 @@ export default function App() {
             onToggleFeatured={(p) => void toggleFeatured(p)}
             onSaveCaption={saveCaption}
             onDelete={(p) => void deletePhoto(p)}
+            onOpenPoster={(p) => setPoster({ photoId: p.id })}
+            keyboardEnabled={!poster}
             origin={origin}
             messageCount={album.counts[sequence[index]?.id ?? ''] ?? 0}
             onMessageCountChange={(delta) => {
@@ -348,6 +353,15 @@ export default function App() {
             : say(`收录 ${created} 张`)
         }
       />
+
+      {poster && (
+        <PosterEditor
+          photos={album.photos}
+          initialPhotoId={poster.photoId}
+          onClose={() => setPoster(null)}
+          say={say}
+        />
+      )}
 
       {toastVisible.mounted && (
         /* 读屏用户在星标失败、上传完成这些时刻听不到任何东西，除非有这个 */

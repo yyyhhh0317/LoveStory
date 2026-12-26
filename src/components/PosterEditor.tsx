@@ -83,7 +83,7 @@ function TemplateThumb({
     const ctx = cv.getContext('2d')
     if (!ctx) return
     /* 缩略图不画那句文案：它一改每个字都要重画五张缩略图，而且那么小也看不清 */
-    paintPoster(ctx, { template, wing, font, text: '', days, photoOpacity: 1 }, img, cv.width, cv.height)
+    paintPoster(ctx, { template, wing, font, text: '', days, photoClarity: 1 }, img, cv.width, cv.height)
   }, [template, wing, font, days, img, tick])
 
   return <canvas ref={ref} width={thumbW} height={thumbH} className="poster-thumb-canvas" aria-hidden="true" />
@@ -241,7 +241,7 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
   const [font, setFont] = useState<PosterFont>(init.prefs.font)
   const [text, setText] = useState(init.prefs.text)
   const [photoId, setPhotoId] = useState<string | null>(init.photoId)
-  const [opacity, setOpacity] = useState(init.prefs.opacity)
+  const [clarity, setClarity] = useState(init.prefs.clarity)
 
   /** 从设备选的那张不落盘：它只活在这个会话里 */
   const [file, setFile] = useState<{ url: string } | null>(null)
@@ -294,8 +294,8 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
 
   /* 记得上次的选择；但上传的本地照片不存 */
   useEffect(() => {
-    writePosterPrefs({ template, wing, font, text, photoId, opacity })
-  }, [template, wing, font, text, photoId, opacity])
+    writePosterPrefs({ template, wing, font, text, photoId, clarity })
+  }, [template, wing, font, text, photoId, clarity])
 
   /*
    * 导出要求画布不被跨域污染，所以照片必须带 crossOrigin 重新加载一次
@@ -335,8 +335,8 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
     if (!cv) return
     const ctx = cv.getContext('2d')
     if (!ctx) return
-    paintPoster(ctx, { template, wing, font, text, days, photoOpacity: opacity }, img)
-  }, [template, wing, font, text, days, img, wingsTick, opacity])
+    paintPoster(ctx, { template, wing, font, text, days, photoClarity: clarity }, img)
+  }, [template, wing, font, text, days, img, wingsTick, clarity])
 
   const requestClose = useCallback(() => {
     if (closing) return
@@ -410,8 +410,8 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
   }
 
   const buildBlob = useCallback(
-    () => renderPosterBlob({ template, wing, font, text, days, photoOpacity: opacity }, img),
-    [template, wing, font, text, days, opacity, img]
+    () => renderPosterBlob({ template, wing, font, text, days, photoClarity: clarity }, img),
+    [template, wing, font, text, days, clarity, img]
   )
 
   /* 文件名带上日期，连着存好几张不会互相覆盖 */
@@ -626,18 +626,18 @@ export function PosterEditor({ photos, initialPhotoId, onClose, say }: Props) {
             </div>
           )}
 
-          <label className="poster-opacity">
-            <span>照片透明度</span>
+          <label className="poster-clarity">
+            <span>照片清晰度</span>
             <input
               type="range"
               min={0}
               max={100}
               step={1}
-              value={Math.round(opacity * 100)}
-              aria-label="照片透明度"
-              onChange={(e) => setOpacity(Number(e.target.value) / 100)}
+              value={Math.round(clarity * 100)}
+              aria-label="照片清晰度"
+              onChange={(e) => setClarity(Number(e.target.value) / 100)}
             />
-            <b>{Math.round(opacity * 100)}%</b>
+            <b>{Math.round(clarity * 100)}%</b>
           </label>
 
           <div className="poster-actions">

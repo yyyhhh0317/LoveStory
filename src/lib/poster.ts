@@ -50,8 +50,8 @@ export interface PosterOptions {
   text: string
   /** 在一起的天数（由调用方从 START_AT 算好；负数按 0 画） */
   days: number
-  /** 照片本身的不透明度 0–1；只作用于照片层，不影响文字与装饰 */
-  photoOpacity: number
+  /** 照片清晰度 0–1：0 最强虚化，1 完全清晰；只作用于照片层，不影响文字与装饰 */
+  photoClarity: number
 }
 
 export const TEMPLATES: { id: PosterTemplate; name: string }[] = [
@@ -187,6 +187,112 @@ function drawCloud(ctx: Ctx, x: number, y: number, s: number, alpha: number): vo
   ctx.restore()
 }
 
+/** 照片清晰度拉到 0 时的最大模糊半径（设计稿像素，高斯标准差） */
+const MAX_PHOTO_BLUR = 28
+
+let filterSupport: boolean | null = null
+
+function supportsCanvasFilter(ctx: Ctx): boolean {
+  if (filterSupport !== null) return filterSupport
+  try {
+    const prev = ctx.filter
+    ctx.filter = 'blur(1px)'
+    filterSupport = ctx.filter === 'blur(1px)'
+    ctx.filter = prev
+  } catch {
+    filterSupport = false
+  }
+  return filterSupport
+}
+
+let scratchSharp: HTMLCanvasElement | null = null
+let scratchBlur: HTMLCanvasElement | null = null
+
+/**
+ * 按 cover 画照片。清晰度不足时先画到带 padding 的离屏画布，
+ * 四边用最外圈像素拉伸补齐再整体高斯模糊 —— 模糊核不会采到透明边界，
+ * 照片因此不会在边缘发白或透出底色；模糊只作用于照片自己。
+ */
+function drawCoverWithBlur(
+  ctx: Ctx,
+  img: HTMLImageElement,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  blurPx: number
+): void {
+  if (blurPx < 0.05) {
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+    return
+  }
+
+  const pad = Math.ceil(blurPx * 3.2 + 4)
+  const cw = Math.ceil(w + pad * 2)
+  const ch = Math.ceil(h + pad * 2)
+
+  const sharp = (scratchSharp ??= document.createElement('canvas'))
+  sharp.width = cw
+  sharp.height = ch
+  const sctx = sharp.getContext('2d')
+  if (!sctx) {
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+    return
+  }
+  sctx.imageSmoothingEnabled = true
+  sctx.imageSmoothingQuality = 'high'
+
+  // 中央原图
+  sctx.drawImage(img, sx, sy, sw, sh, pad, pad, w, h)
+  // 四边与四角：用最外圈像素铺满留白，模糊采样时有真实颜色可接
+  sctx.drawImage(img, sx, sy, 1, sh, 0, pad, pad, h)
+  sctx.drawImage(img, sx + sw - 1, sy, 1, sh, pad + w, pad, pad, h)
+  sctx.drawImage(img, sx, sy, sw, 1, pad, 0, w, pad)
+  sctx.drawImage(img, sx, sy + sh - 1, sw, 1, pad, pad + h, w, pad)
+  sctx.drawImage(img, sx, sy, 1, 1, 0, 0, pad, pad)
+  sctx.drawImage(img, sx + sw - 1, sy, 1, 1, pad + w, 0, pad, pad)
+  sctx.drawImage(img, sx, sy + sh - 1, 1, 1, 0, pad + h, pad, pad)
+  sctx.drawImage(img, sx + sw - 1, sy + sh - 1, 1, 1, pad + w, pad + h, pad, pad)
+
+  const out = (scratchBlur ??= document.createElement('canvas'))
+  out.width = cw
+  out.height = ch
+  const octx = out.getContext('2d')
+  if (!octx) {
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
+    return
+  }
+  octx.imageSmoothingEnabled = true
+  octx.imageSmoothingQuality = 'high'
+
+  if (supportsCanvasFilter(octx)) {
+    octx.filter = `blur(${blurPx}px)`
+    octx.drawImage(sharp, 0, 0)
+    octx.filter = 'none'
+  } else {
+    // 极旧浏览器没有 canvas filter：缩小再放大近似模糊
+    const k = Math.max(0.05, 1 / (1 + blurPx * 0.45))
+    const small = document.createElement('canvas')
+    small.width = Math.max(1, Math.round(cw * k))
+    small.height = Math.max(1, Math.round(ch * k))
+    const smallCtx = small.getContext('2d')
+    if (smallCtx) {
+      smallCtx.imageSmoothingEnabled = true
+      smallCtx.imageSmoothingQuality = 'high'
+      smallCtx.drawImage(sharp, 0, 0, small.width, small.height)
+      octx.drawImage(small, 0, 0, cw, ch)
+    } else {
+      octx.drawImage(sharp, 0, 0)
+    }
+  }
+
+  ctx.drawImage(out, pad, pad, w, h, x, y, w, h)
+}
+
 /** 照片按 cover 裁进圆角矩形；没有照片时画一块带爱心的粉底占位 */
 function paintImageBox(
   ctx: Ctx,
@@ -196,7 +302,7 @@ function paintImageBox(
   w: number,
   h: number,
   radius: number,
-  opts: { focusY?: number; tone?: [string, string]; heartAlpha?: number; opacity?: number } = {}
+  opts: { focusY?: number; tone?: [string, string]; heartAlpha?: number; clarity?: number } = {}
 ): void {
   const focusY = opts.focusY ?? 0.4
   ctx.save()
@@ -213,12 +319,9 @@ function paintImageBox(
       const sh = h / scale
       const sx = (iw - sw) / 2
       const sy = (ih - sh) * focusY
-      /* 透明度只包住照片这一次绘制：占位底、蒙层与文字都不受影响 */
-      const alpha = Math.max(0, Math.min(1, opts.opacity ?? 1))
-      ctx.save()
-      ctx.globalAlpha = alpha
-      if (alpha > 0) ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h)
-      ctx.restore()
+      const clarity = Math.max(0, Math.min(1, opts.clarity ?? 1))
+      const blurPx = MAX_PHOTO_BLUR * (1 - clarity)
+      drawCoverWithBlur(ctx, img, sx, sy, sw, sh, x, y, w, h, blurPx)
       drawn = true
     }
   }
@@ -826,7 +929,7 @@ function paintAngel(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, nu
   ctx.fill()
   ctx.restore()
 
-  paintImageBox(ctx, img, px, py, pw, ph, pr, { focusY: 0.4, opacity: o.photoOpacity })
+  paintImageBox(ctx, img, px, py, pw, ph, pr, { focusY: 0.4, clarity: o.photoClarity })
 
   ctx.save()
   roundRect(ctx, px, py, pw, ph, pr)
@@ -941,7 +1044,7 @@ function paintPolka(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, nu
   const iy = fy + pad
   const iw = fw - pad * 2
   const ih = fh - pad * 2
-  paintImageBox(ctx, img, ix, iy, iw, ih, 18, { focusY: 0.4, opacity: o.photoOpacity })
+  paintImageBox(ctx, img, ix, iy, iw, ih, 18, { focusY: 0.4, clarity: o.photoClarity })
 
   ctx.save()
   roundRect(ctx, ix, iy, iw, ih, 18)
@@ -1049,7 +1152,7 @@ function paintCamera(ctx: Ctx, o: PosterOptions, img: HTMLImageElement | null, n
     focusY: 0.4,
     tone: ['#3b2d35', '#241b21'],
     heartAlpha: 0.2,
-    opacity: o.photoOpacity,
+    clarity: o.photoClarity,
   })
 
   ctx.save()
@@ -1231,8 +1334,8 @@ export interface PosterPrefs {
   font: PosterFont
   text: string
   photoId: string | null
-  /** 照片透明度 0–1 */
-  opacity: number
+  /** 照片清晰度 0–1：0 最强虚化，1 清晰 */
+  clarity: number
 }
 
 export const DEFAULT_POSTER_PREFS: PosterPrefs = {
@@ -1241,7 +1344,7 @@ export const DEFAULT_POSTER_PREFS: PosterPrefs = {
   font: 'serif',
   text: '',
   photoId: null,
-  opacity: 1,
+  clarity: 1,
 }
 
 const PREFS_KEY = 'yyyhhh:poster:v1'
@@ -1251,7 +1354,7 @@ export function readPosterPrefs(): PosterPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY)
     if (!raw) return { ...DEFAULT_POSTER_PREFS }
-    const v = JSON.parse(raw) as Partial<PosterPrefs> | null
+    const v = JSON.parse(raw) as (Partial<PosterPrefs> & { opacity?: unknown }) | null
     if (!v || typeof v !== 'object') return { ...DEFAULT_POSTER_PREFS }
     const template = TEMPLATES.some((t) => t.id === v.template)
       ? (v.template as PosterTemplate)
@@ -1260,11 +1363,15 @@ export function readPosterPrefs(): PosterPrefs {
     const font = FONTS.some((f) => f.id === v.font) ? (v.font as PosterFont) : DEFAULT_POSTER_PREFS.font
     const text = typeof v.text === 'string' ? v.text.slice(0, POSTER_MAX_TEXT) : ''
     const photoId = typeof v.photoId === 'string' ? v.photoId : null
-    const opacity =
-      typeof v.opacity === 'number' && Number.isFinite(v.opacity)
-        ? Math.min(1, Math.max(0, v.opacity))
-        : DEFAULT_POSTER_PREFS.opacity
-    return { template, wing, font, text, photoId, opacity }
+    // 旧字段 opacity 只用来兼容迁移，读到后按清晰度语义继续（1 为清晰）
+    const rawClarity =
+      typeof v.clarity === 'number' && Number.isFinite(v.clarity)
+        ? v.clarity
+        : typeof v.opacity === 'number' && Number.isFinite(v.opacity)
+          ? v.opacity
+          : DEFAULT_POSTER_PREFS.clarity
+    const clarity = Math.min(1, Math.max(0, rawClarity))
+    return { template, wing, font, text, photoId, clarity }
   } catch {
     return { ...DEFAULT_POSTER_PREFS }
   }

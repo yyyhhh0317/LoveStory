@@ -3394,9 +3394,9 @@ html[data-scroll='locked'] .page-scroll {
   box-shadow: var(--shadow-soft);
 }
 
-/* ---------- 照片透明度 ---------- */
+/* ---------- 照片清晰度 ---------- */
 
-.poster-opacity {
+.poster-clarity {
   display: flex;
   align-items: center;
   gap: var(--sp-4);
@@ -3405,7 +3405,7 @@ html[data-scroll='locked'] .page-scroll {
   color: var(--ink-faint);
 }
 
-.poster-opacity input[type='range'] {
+.poster-clarity input[type='range'] {
   flex: 1;
   min-width: 0;
   height: var(--h-md);
@@ -3413,7 +3413,7 @@ html[data-scroll='locked'] .page-scroll {
   background: transparent;
 }
 
-.poster-opacity b {
+.poster-clarity b {
   flex: none;
   min-width: 4ch;
   text-align: right;
